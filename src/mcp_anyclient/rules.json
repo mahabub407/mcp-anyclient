@@ -1,0 +1,491 @@
+{
+  "checked": "2026-12-26",
+  "about": "Known per-app limits on MCP servers. Every rule names the app it applies to, what happens, and where that is written down. Severity: breaks = the app refuses the server or tool, or every request fails; risk = broke on a named version or in one public report, not confirmed on current builds; degrades = it works but the model sees something wrong; note = worth knowing, nothing fails.",
+  "clients": {
+    "claude-code": {"name": "Claude Code"},
+    "claude-desktop": {"name": "Claude Desktop / claude.ai"},
+    "claude-api": {"name": "Claude API (direct tools)"},
+    "chatgpt": {"name": "ChatGPT"},
+    "cursor": {"name": "Cursor"},
+    "vscode": {"name": "VS Code (Copilot)"},
+    "gemini-cli": {"name": "Gemini CLI"},
+    "codex": {"name": "Codex CLI"},
+    "openai-api": {"name": "OpenAI API (function tools)"}
+  },
+  "rules": [
+    {
+      "id": "CC-NAME-128",
+      "client": "claude-code",
+      "severity": "breaks",
+      "title": "Full tool name over 128 characters",
+      "check": "prefixed_name_length",
+      "params": {"template": "mcp__{server}__{tool}", "max": 128, "sanitize_server": true},
+      "happens": "Claude Code builds the name mcp__<server>__<tool> and does not send a tool whose full name is over 128 characters to Claude, so the model never sees it.",
+      "fix": "Shorten the tool name, or give the server a shorter name in your config.",
+      "sources": [
+        {"title": "Claude Code docs, error reference: \"Tool ... is not sent to Claude: its name has <N> characters and the API accepts at most 128\"", "url": "https://code.claude.com/docs/en/errors", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "CC-PROPKEY",
+      "client": "claude-code",
+      "severity": "breaks",
+      "title": "Argument name the Claude API refuses",
+      "check": "property_keys",
+      "params": {"pattern": "^[a-zA-Z0-9_.-]{1,64}$"},
+      "happens": "The Claude API only accepts argument names matching ^[a-zA-Z0-9_.-]{1,64}$. Current Claude Code leaves such a tool out (\"Claude wasn't given N tools because the Anthropic API would reject their input schemas\"); older versions failed every request while the server was connected. An argument named like ids[] was never called in Claude Code 2.1.287.",
+      "fix": "Rename the argument (for example $filter to filter, ids[] to ids) and map it back on the server.",
+      "sources": [
+        {"title": "Claude Code docs, error reference: tools with invalid input schemas are left out", "url": "https://code.claude.com/docs/en/errors", "date": "2026-12-26", "kind": "docs"},
+        {"title": "G-AI issue #4: Claude Desktop and Claude Code 2.1.202 fail every request with 400", "url": "https://github.com/JanGoebel/G-AI/issues/4", "date": "2026-07-08", "kind": "issue"},
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (ids[] argument never called)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CC-NO-ROOT-TYPE",
+      "client": "claude-code",
+      "severity": "risk",
+      "title": "inputSchema with no root \"type\"",
+      "check": "missing_root_type",
+      "version": "2.1.295",
+      "happens": "One tool whose inputSchema had no root \"type\" made Claude Code 2.1.295 drop the whole server's tool list, not just that tool.",
+      "fix": "Put \"type\": \"object\" at the root of every inputSchema (the MCP spec asks for it too).",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CC-NAME-COLLIDE",
+      "client": "claude-code",
+      "severity": "degrades",
+      "title": "Two tool names that differ only by punctuation",
+      "check": "name_collision",
+      "params": {"replace": "[^A-Za-z0-9_-]", "with": "_"},
+      "version": "2.1.295",
+      "happens": "With fetch.page and fetch_page on one server, Claude Code 2.1.295 sent calls for one of them to the other.",
+      "fix": "Keep tool names distinct after punctuation is turned into underscores.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CC-OUTPUTSCHEMA",
+      "client": "claude-code",
+      "severity": "note",
+      "title": "Tool declares outputSchema",
+      "check": "has_output_schema",
+      "version": "2.1.287 / 2.1.295",
+      "happens": "When a result had both text and structuredContent, Claude Code showed the model only the structured value. When a tool declared outputSchema but returned text only, a success showed up as an error.",
+      "fix": "If you declare outputSchema, always return structuredContent, and repeat anything important in it.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CC-INT64",
+      "client": "claude-code",
+      "severity": "degrades",
+      "title": "Integer argument that can go past 2^53",
+      "check": "int64_args",
+      "version": "2.1.295",
+      "happens": "The value 1234567890123456789 reached the server rounded.",
+      "fix": "Take big integers (IDs, snowflakes) as strings and parse them on the server.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CC-STARTUP-30S",
+      "client": "claude-code",
+      "severity": "breaks",
+      "title": "Server takes over 30 seconds to start",
+      "check": "startup_time",
+      "params": {"max_seconds": 30},
+      "happens": "Claude Code gives a server about 30 seconds to start, then marks it failed.",
+      "fix": "Start faster (load heavy things lazily), or tell users to raise MCP_TIMEOUT, for example MCP_TIMEOUT=60000.",
+      "sources": [
+        {"title": "Claude Code docs, MCP: \"If a server needs more than 30 seconds to start, raise MCP_TIMEOUT\"", "url": "https://code.claude.com/docs/en/mcp", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "CD-PROPKEY",
+      "client": "claude-desktop",
+      "severity": "breaks",
+      "title": "Argument name the Claude API refuses",
+      "check": "property_keys",
+      "params": {"pattern": "^[a-zA-Z0-9_.-]{1,64}$"},
+      "happens": "Every message fails with \"400 ... Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'\" while the server is connected, because all tools go with every request. Seen on Claude Desktop 1.18286.2 (Jul 2026).",
+      "fix": "Rename the argument (for example $filter to filter, StartTime< to start_time_before) and map it back on the server.",
+      "sources": [
+        {"title": "G-AI issue #4: Claude Desktop 1.18286.2 fails every request with 400", "url": "https://github.com/JanGoebel/G-AI/issues/4", "date": "2026-07-08", "kind": "issue"},
+        {"title": "twilio-labs/mcp issue #53: one bad argument name breaks every message", "url": "https://github.com/twilio-labs/mcp/issues/53", "date": "2026-02-08", "kind": "issue"}
+      ]
+    },
+    {
+      "id": "CD-OUTPUTSCHEMA",
+      "client": "claude-desktop",
+      "severity": "note",
+      "title": "outputSchema uses $ref/$defs, $schema, type null or const",
+      "check": "output_schema_features",
+      "params": {"keys": ["$ref", "$defs", "definitions", "$schema", "const"], "null_type": true},
+      "happens": "Claude Desktop for Windows 1.0.1768 failed to compile outputSchemas with $defs/$ref (\"Error compiling schema\") and every tool on the server became unusable. In June 2026 Claude Desktop refused a tool whose outputSchema came from zod-to-json-schema defaults ($schema draft-07, type null, const); removing outputSchema fixed it. Many working servers (the official reference servers among them) use these keywords, so this is where to look first if a tool goes missing in Claude Desktop, not a known failure today.",
+      "fix": "Inline $defs and drop $schema from outputSchema, or leave outputSchema out and keep returning structuredContent. Test in Claude Desktop itself.",
+      "sources": [
+        {"title": "modelcontextprotocol/mcpb issue #174: Error compiling schema (Windows 1.0.1768, closed)", "url": "https://github.com/modelcontextprotocol/mcpb/issues/174", "date": "2025-12-08", "kind": "issue"},
+        {"title": "Your MCP server passes every test and Claude still rejects the tool", "url": "https://dev.to/martinhavel/your-mcp-server-passes-every-test-and-claude-still-rejects-the-tool-2oaa", "date": "2026-06-10", "kind": "report"}
+      ]
+    },
+    {
+      "id": "API-NAME",
+      "client": "claude-api",
+      "severity": "breaks",
+      "title": "Tool name the Claude API refuses",
+      "check": "tool_name_pattern",
+      "params": {"pattern": "^[a-zA-Z0-9_-]{1,128}$"},
+      "happens": "The Claude API requires tool names to match ^[a-zA-Z0-9_-]{1,128}$ (no dots). A client that passes your names straight through gets a 400. Apps that add a prefix (like Claude Code) have less room.",
+      "fix": "Use only letters, digits, _ and - in tool names.",
+      "sources": [
+        {"title": "Claude API docs, Define tools: name must match ^[a-zA-Z0-9_-]{1,128}$", "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "API-PROPKEY",
+      "client": "claude-api",
+      "severity": "breaks",
+      "title": "Argument name the Claude API refuses",
+      "check": "property_keys",
+      "params": {"pattern": "^[a-zA-Z0-9_.-]{1,64}$"},
+      "happens": "The whole request fails with \"Property keys should match pattern '^[a-zA-Z0-9_.-]{1,64}$'\", not just that tool.",
+      "fix": "Rename the argument and map it back on the server.",
+      "sources": [
+        {"title": "oh-my-pi issue #24290: one tool with a $filter argument makes every Anthropic request fail", "url": "https://github.com/can1357/oh-my-pi/issues/24290", "date": "2026-12-24", "kind": "issue"},
+        {"title": "twilio-labs/mcp issue #53", "url": "https://github.com/twilio-labs/mcp/issues/53", "date": "2026-02-08", "kind": "issue"}
+      ]
+    },
+    {
+      "id": "API-TOP-COMPOSITION",
+      "client": "claude-api",
+      "severity": "breaks",
+      "title": "oneOf / anyOf / allOf at the root of inputSchema",
+      "check": "root_composition",
+      "params": {"keys": ["oneOf", "anyOf", "allOf"]},
+      "happens": "The request fails with \"400 ... input_schema does not support oneOf, allOf, or anyOf at the top level\". In May 2026 one claude.ai connector with this shape broke every headless claude -p request.",
+      "fix": "Make the root a plain {\"type\": \"object\"} with optional fields, and move the union inside a property.",
+      "sources": [
+        {"title": "anthropics/claude-code issue #64113: headless claude -p returns 400 for a connector with top-level anyOf", "url": "https://github.com/anthropics/claude-code/issues/64113", "date": "2026-05-31", "kind": "issue"}
+      ]
+    },
+    {
+      "id": "CURSOR-NAME-60",
+      "client": "cursor",
+      "severity": "breaks",
+      "title": "Server name + tool name over 60 characters",
+      "check": "combined_name_length",
+      "params": {"max": 60},
+      "happens": "Cursor counts the server name you gave in mcp.json plus the tool name, and tools over 60 characters in total are dropped.",
+      "fix": "Shorten the tool names, or give the server a shorter key in .cursor/mcp.json.",
+      "sources": [
+        {"title": "Cursor forum, staff reply: \"The combined length of the server name plus the tool name can't be more than 60 characters\"", "url": "https://forum.cursor.com/t/google-gws-cli-tool-names-too-long/153918", "date": "2026-03-07", "kind": "staff"}
+      ]
+    },
+    {
+      "id": "CURSOR-DOT-WARNING",
+      "client": "cursor",
+      "severity": "note",
+      "title": "Tool name with a dot shows a \"will be filtered\" warning",
+      "check": "name_has_chars",
+      "params": {"chars": "."},
+      "happens": "Cursor warns that tools with dots in their names will be filtered. Cursor staff say the warning is wrong and the tools still work.",
+      "fix": "Nothing needed. Use _ instead of . if your users find the warning confusing.",
+      "sources": [
+        {"title": "Cursor forum, staff reply: \"no real filtering is happening\"", "url": "https://forum.cursor.com/t/mcp-tools-with-dots-in-names-show-will-be-filtered-warning-but-are-actually-callable-and-work-correctly/162723", "date": "2026-06-08", "kind": "staff"}
+      ]
+    },
+    {
+      "id": "CURSOR-DESC-6500",
+      "client": "cursor",
+      "severity": "degrades",
+      "title": "Tool description over 6,500 characters",
+      "check": "description_length",
+      "params": {"max": 6500},
+      "happens": "Cursor cuts tool descriptions at 6,500 characters, so the model never sees the rest.",
+      "fix": "Put what matters in the first 6,500 characters, or move detail into argument descriptions.",
+      "sources": [
+        {"title": "Cursor forum, staff reply: \"Cursor truncates tool descriptions to 6,500 characters\"", "url": "https://forum.cursor.com/t/notion-mcp-tools-descriptions-incomplete-truncated-in-cursor-causing-function-malfunctions/147465", "date": "2025-12-27", "kind": "staff"}
+      ]
+    },
+    {
+      "id": "VSCODE-128",
+      "client": "vscode",
+      "severity": "breaks",
+      "title": "More than 128 tools",
+      "check": "tool_count",
+      "params": {"max": 128},
+      "happens": "VS Code refuses the chat request with \"Cannot have more than 128 tools per request\". Every enabled tool counts, built-in ones too.",
+      "fix": "Split the server, or tell users to turn some tools off in the tools picker (or enable github.copilot.chat.virtualTools.threshold).",
+      "sources": [
+        {"title": "VS Code docs, Use tools in chat: \"A chat request can have a maximum of 128 tools enabled at a time\"", "url": "https://code.visualstudio.com/docs/copilot/chat/chat-tools", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "VSCODE-HEADROOM",
+      "client": "vscode",
+      "severity": "degrades",
+      "title": "Over 100 tools leaves little room under VS Code's 128",
+      "check": "tool_count_between",
+      "params": {"min": 101, "max": 128},
+      "happens": "The 128-tool cap is shared with VS Code's built-in tools and every other server, so with this many tools users will hit \"Cannot have more than 128 tools per request\" as soon as they add anything else.",
+      "fix": "Group rarely used tools, or document which ones users can turn off.",
+      "sources": [
+        {"title": "VS Code docs, Use tools in chat", "url": "https://code.visualstudio.com/docs/copilot/chat/chat-tools", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "GEMINI-NAME-TRUNC",
+      "client": "gemini-cli",
+      "severity": "degrades",
+      "title": "Name cut to fit Gemini's 64-character limit",
+      "check": "gemini_truncated",
+      "happens": "Gemini CLI names the tool mcp_<server>_<tool>, turns characters outside [A-Za-z0-9_.:-] into _, and if that is over 63 characters keeps the first 30 and last 30 with \"...\" between. It warns that such a tool may then need user approval every time.",
+      "fix": "Keep mcp_ + server name + _ + tool name within 63 characters.",
+      "sources": [
+        {"title": "gemini-cli source, packages/core/src/tools/mcp-tool.ts generateValidName (commit 65067659)", "url": "https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/tools/mcp-tool.ts", "date": "2026-12-23", "kind": "source"}
+      ]
+    },
+    {
+      "id": "GEMINI-NAME-COLLIDE",
+      "client": "gemini-cli",
+      "severity": "breaks",
+      "title": "Two tools end up with the same Gemini name",
+      "check": "gemini_collision",
+      "happens": "After Gemini CLI rewrites and cuts names, two of your tools get the same name, so one of them can't be called.",
+      "fix": "Make tool names differ within their first and last 30 characters, using only [A-Za-z0-9_.:-].",
+      "sources": [
+        {"title": "gemini-cli source, packages/core/src/tools/mcp-tool.ts generateValidName (commit 65067659)", "url": "https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/tools/mcp-tool.ts", "date": "2026-12-23", "kind": "source"}
+      ]
+    },
+    {
+      "id": "GEMINI-SERVER-NAME",
+      "client": "gemini-cli",
+      "severity": "risk",
+      "title": "Server name over 64 characters or with unusual characters",
+      "check": "server_name_pattern",
+      "params": {"pattern": "^[A-Za-z0-9_.:-]{1,64}$"},
+      "happens": "Google's own MCP docs list an API error, \"Invalid function name. Must start with a letter or an underscore...\", when the MCP server name in a Gemini CLI extension is over 64 characters or has other characters.",
+      "fix": "Name the server with letters, digits, _ . : - only, and keep it short.",
+      "sources": [
+        {"title": "Google Cloud MCP docs, Known issues (last updated 2026-11-10)", "url": "https://docs.cloud.google.com/mcp/known-issues", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "CODEX-STARTUP-10S",
+      "client": "codex",
+      "severity": "breaks",
+      "title": "Server takes over 10 seconds to start",
+      "check": "startup_time",
+      "params": {"max_seconds": 10},
+      "happens": "Codex gives a server 10 seconds to start by default (startup_timeout_sec), then gives up on it.",
+      "fix": "Start faster, or tell Codex users to set startup_timeout_sec higher for your server.",
+      "sources": [
+        {"title": "Codex docs, MCP: startup_timeout_sec \"Default: 10\"", "url": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "CODEX-TOOLS-2048",
+      "client": "codex",
+      "severity": "breaks",
+      "title": "More than 2,048 tools on one server",
+      "check": "tool_count",
+      "params": {"max": 2048},
+      "version": "0.162.0",
+      "happens": "With 2,049 tools on one server, Codex 0.162.0 silently dropped every tool after the 2,048th.",
+      "fix": "Split the server, or put rare tools behind a search or discovery tool.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CODEX-SCHEMA-14KB",
+      "client": "codex",
+      "severity": "degrades",
+      "title": "inputSchema of 14 KB or more",
+      "check": "schema_bytes",
+      "params": {"min_bytes": 14336},
+      "version": "0.162.0",
+      "happens": "Codex shrinks large input schemas to fit a budget. A 14 KB schema lost its required nested fields and calls reached the server incomplete in 3 of 3 runs.",
+      "fix": "Make the schema smaller, or tell Codex users to raise the per-server schema budget (20,000 fixed it in the test).",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (measured, 3 runs)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CODEX-ROOT-COMPOSITION",
+      "client": "codex",
+      "severity": "degrades",
+      "title": "Root oneOf/anyOf next to \"properties\"",
+      "check": "root_composition_with_properties",
+      "version": "0.162.0",
+      "happens": "Codex lost the property names, and the call reached the server with wrong arguments.",
+      "fix": "Move the union inside a property, so properties and oneOf/anyOf are not siblings at the root.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CODEX-ENUM-IN-UNION",
+      "client": "codex",
+      "severity": "degrades",
+      "title": "enum inside anyOf/oneOf in a schema over 5 KB",
+      "check": "enum_in_composition",
+      "params": {"min_bytes": 5120},
+      "version": "0.162.0",
+      "happens": "Codex's schema shrinking erased the enum, so the model no longer saw the allowed values.",
+      "fix": "Move the enum to the property itself, or keep the schema under about 5 KB.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CODEX-PREFIXITEMS",
+      "client": "codex",
+      "severity": "degrades",
+      "title": "prefixItems tuple in inputSchema",
+      "check": "has_keyword",
+      "params": {"keyword": "prefixItems"},
+      "version": "0.162.0",
+      "happens": "Codex showed the model a prefixItems tuple as Array<string>, so the type of each position was lost.",
+      "fix": "Use an object with named properties instead of a positional tuple.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CODEX-INT64",
+      "client": "codex",
+      "severity": "degrades",
+      "title": "Integer argument that can go past 2^53",
+      "check": "int64_args",
+      "version": "0.162.0",
+      "happens": "The value 1234567890123456789 reached the server as a string or rounded.",
+      "fix": "Take big integers as strings and parse them on the server.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (direct probe)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CODEX-STALE-LIST",
+      "client": "codex",
+      "severity": "note",
+      "title": "Server says its tool list can change",
+      "check": "list_changed",
+      "version": "0.162.0",
+      "happens": "After the server's tool list changed, Codex kept using its old list and never called the new tool (3 of 3 runs).",
+      "fix": "Don't rely on tools appearing mid-session in Codex; users need to restart the session.",
+      "sources": [
+        {"title": "SineFrame: Claude Code vs Codex MCP quirks (measured, 3 runs)", "url": "https://m3.sineframe.com/blog/claude-code-vs-codex-mcp", "date": "2026-10-10", "kind": "measured"}
+      ]
+    },
+    {
+      "id": "CHATGPT-3MB",
+      "client": "chatgpt",
+      "severity": "breaks",
+      "title": "tools/list over 3 MB",
+      "check": "list_bytes",
+      "params": {"min_bytes": 3000000},
+      "happens": "Setup fails with MCP_ACTION_DISCOVERY_FAILED (\"Authentication succeeded, action discovery failed\", HTTP 424); the cause given is \"MCP metadata specification exceeds 3 MB\".",
+      "fix": "Shrink outputSchemas and _meta (they are usually the bulk), or split the server.",
+      "sources": [
+        {"title": "plannotator/talkto issue #6: tools/list metadata exceeds ChatGPT's 3 MB limit", "url": "https://github.com/plannotator/talkto/issues/6", "date": "2026-12-06", "kind": "issue"}
+      ]
+    },
+    {
+      "id": "CHATGPT-SCHEMA-TEXT",
+      "client": "chatgpt",
+      "severity": "risk",
+      "title": "tools/list between about 1.8 MB and 3 MB",
+      "check": "list_bytes_between",
+      "params": {"min_bytes": 1800000, "max_bytes": 3000000},
+      "happens": "A server whose tools/list held 2.43 MB of output schemas failed ChatGPT setup with \"A service needed to create the app is temporarily unavailable\"; the same schemas trimmed to 1.79 MB worked.",
+      "fix": "Remove descriptions, titles, examples and defaults from outputSchemas, or split the server.",
+      "sources": [
+        {"title": "OpenAI forum: ChatGPT MCP setup fails with full output schemas, but works when shortened", "url": "https://community.openai.com/t/chatgpt-mcp-setup-fails-with-full-output-schemas-but-works-when-shortened/1407766", "date": "2026-10-19", "kind": "report"}
+      ]
+    },
+    {
+      "id": "CHATGPT-READONLY",
+      "client": "chatgpt",
+      "severity": "degrades",
+      "title": "Tool without readOnlyHint",
+      "check": "missing_annotation",
+      "params": {"annotation": "readOnlyHint"},
+      "happens": "ChatGPT treats a tool without the readOnlyHint annotation as a write action, and write actions ask the user to confirm by default, even for a tool that only reads.",
+      "fix": "Set annotations.readOnlyHint to true on tools that only read, and false on the rest.",
+      "sources": [
+        {"title": "OpenAI docs, ChatGPT developer mode: \"Tools without this hint are treated as write actions\"", "url": "https://developers.openai.com/api/docs/guides/developer-mode", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "CHATGPT-SUBMIT-HINTS",
+      "client": "chatgpt",
+      "severity": "note",
+      "title": "Tool missing openWorldHint or destructiveHint",
+      "check": "missing_any_annotation",
+      "params": {"annotations": ["readOnlyHint", "openWorldHint", "destructiveHint"]},
+      "happens": "To list an app in ChatGPT, the submission form requires \"Each MCP tool must set readOnlyHint, openWorldHint, and destructiveHint to true or false.\"",
+      "fix": "Set all three annotations on every tool before you submit.",
+      "sources": [
+        {"title": "OpenAI forum: app submission blocked until every tool sets the three hints", "url": "https://community.openai.com/t/mcp-submission-blocked-each-mcp-tool-must-set-readonlyhint-openworldhint-destructivehint-despite-correct-server-config/1379193", "date": "2026-04-17", "kind": "report"}
+      ]
+    },
+    {
+      "id": "CHATGPT-OAUTH-401",
+      "client": "chatgpt",
+      "severity": "risk",
+      "title": "Server signs users in with OAuth",
+      "check": "oauth_challenge",
+      "happens": "When a token expired, ChatGPT kept sending it; a 401 with a WWW-Authenticate challenge did not trigger a refresh, and users saw \"Mcp error: -32603: Internal error\" until they pressed Reconnect.",
+      "fix": "Give access tokens a long enough life, or accept refresh-friendly sessions, and tell users that Reconnect fixes it.",
+      "sources": [
+        {"title": "OpenAI forum: 401s don't trigger re-auth and the tool list is frozen per publish", "url": "https://community.openai.com/t/custom-mcp-connector-oauth-token-never-forwarded-401s-dont-trigger-re-auth-and-the-tool-list-is-frozen-per-publish/1400778", "date": "2026-09-25", "kind": "report"}
+      ]
+    },
+    {
+      "id": "CHATGPT-FROZEN-LIST",
+      "client": "chatgpt",
+      "severity": "note",
+      "title": "Server says its tool list can change",
+      "check": "list_changed",
+      "happens": "ChatGPT freezes a published app's tool list (\"ChatGPT will freeze the tool list when you publish\"); tools that differ per user or change later don't show up without a manual refresh.",
+      "fix": "Keep one fixed tool list for ChatGPT, and gate per-user access inside the tools.",
+      "sources": [
+        {"title": "OpenAI forum: 401s don't trigger re-auth and the tool list is frozen per publish", "url": "https://community.openai.com/t/custom-mcp-connector-oauth-token-never-forwarded-401s-dont-trigger-re-auth-and-the-tool-list-is-frozen-per-publish/1400778", "date": "2026-09-25", "kind": "report"}
+      ]
+    },
+    {
+      "id": "CHATGPT-INSTRUCTIONS-512",
+      "client": "chatgpt",
+      "severity": "note",
+      "title": "Server instructions over 512 characters",
+      "check": "instructions_length",
+      "params": {"max": 512},
+      "happens": "OpenAI's docs ask you to keep the first 512 characters of server instructions self-contained.",
+      "fix": "Put the most important guidance in the first 512 characters.",
+      "sources": [
+        {"title": "OpenAI docs, ChatGPT developer mode: \"Keep the first 512 characters self-contained\"", "url": "https://developers.openai.com/api/docs/guides/developer-mode", "date": "2026-12-26", "kind": "docs"}
+      ]
+    },
+    {
+      "id": "OPENAI-NAME-64",
+      "client": "openai-api",
+      "severity": "breaks",
+      "title": "Tool name over 64 characters or with dots",
+      "check": "tool_name_pattern",
+      "params": {"pattern": "^[a-zA-Z0-9_-]{1,64}$"},
+      "happens": "OpenAI function tools only accept names matching ^[a-zA-Z0-9_-]+$, and a 66-character name failed with \"Expected a string with maximum length 64\". MCP allows dots; OpenAI does not.",
+      "fix": "Use only letters, digits, _ and - and keep names to 64 characters.",
+      "sources": [
+        {"title": "OpenAI forum: Clarifying tool name rules for MCP and OpenAI APIs", "url": "https://community.openai.com/t/clarifying-tool-name-rules-for-mcp-and-openai-apis/1365988", "date": "2025-12-10", "kind": "report"}
+      ]
+    }
+  ]
+}

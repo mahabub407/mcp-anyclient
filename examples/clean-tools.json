@@ -1,0 +1,16 @@
+{
+  "tools": [
+    {
+      "name": "list_messages",
+      "description": "List messages, newest first.",
+      "inputSchema": {"type": "object", "properties": {"filter": {"type": "string"}, "top": {"type": "integer"}}},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false, "destructiveHint": false}
+    },
+    {
+      "name": "send_message",
+      "description": "Send a message.",
+      "inputSchema": {"type": "object", "properties": {"to": {"type": "string"}, "body": {"type": "string"}}, "required": ["to", "body"]},
+      "annotations": {"readOnlyHint": false, "openWorldHint": true, "destructiveHint": false}
+    }
+  ]
+}

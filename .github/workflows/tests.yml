@@ -1,0 +1,108 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest
+      - run: python -m pytest -q -rs
+
+  real-servers:
+    # Real MCP servers: the official Python SDK (stdio and Streamable HTTP),
+    # the official TypeScript SDK, and published reference servers from npm and PyPI.
+    name: real servers on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the official SDKs
+        shell: bash
+        run: |
+          python -m pip install pytest mcp uvicorn
+          mkdir -p "$RUNNER_TEMP/tsdk" && cd "$RUNNER_TEMP/tsdk" && npm init -y > /dev/null && npm install @modelcontextprotocol/sdk@1
+      - name: Run the real-server tests
+        shell: bash
+        env:
+          ANYCLIENT_NETWORK: "1"
+        run: SDK_DIR="$RUNNER_TEMP/tsdk" python -m pytest -v -rs tests/test_real.py
+
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build && python -m build
+      - name: The installed command runs and finds its rules
+        run: |
+          python -m pip install dist/*.whl
+          cd /tmp
+          mcp-anyclient --version
+          mcp-anyclient --list-rules | grep -q CURSOR-NAME-60
+          mcp-anyclient "$GITHUB_WORKSPACE/examples/clean-tools.json" --server-name mail
+
+  action:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: A clean tool list passes
+        uses: ./
+        with:
+          tools-file: examples/clean-tools.json
+          server-name: mail
+      - name: A tool list with problems fails
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          tools-file: examples/tools-with-problems.json
+          server-name: google_workspace_admin
+      - name: Confirm it failed
+        run: |
+          if [ "${{ steps.bad.outcome }}" != "failure" ]; then
+            echo "::error::mcp-anyclient did not fail on a tool list with breaking problems"; exit 1
+          fi
+
+  no-claude-files:
+    # This repository must never contain .claude files or folders.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No .claude in the tree
+        run: |
+          if git ls-files | grep -E '(^|/)\.claude(/|$)'; then echo "::error::.claude files are tracked"; exit 1; fi
+      - name: No .claude in the history
+        run: |
+          if git log --all --name-only --format= | grep -E '(^|/)\.claude(/|$)'; then echo "::error::.claude files are in the history"; exit 1; fi
+      - name: .gitignore keeps .claude out
+        run: grep -qxE '\.claude/?' .gitignore

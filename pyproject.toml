@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-anyclient"
+version = "0.1.0"
+description = "Check an MCP server against the known limits of Claude, ChatGPT, Cursor, VS Code, Gemini CLI and Codex, with a source for every rule."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+keywords = ["mcp", "model-context-protocol", "chatgpt", "claude", "cursor", "vscode", "gemini", "codex", "lint", "compatibility"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+mcp-anyclient = "mcp_anyclient.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mcp_anyclient = ["rules.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "real: starts real MCP servers built with the official SDK or from npm (needs them installed)",
+]

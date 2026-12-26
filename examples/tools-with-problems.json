@@ -1,0 +1,31 @@
+{
+  "tools": [
+    {
+      "name": "list_messages",
+      "description": "List messages, filtered with OData syntax.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "$filter": {"type": "string", "description": "OData filter"},
+          "$top": {"type": "integer"}
+        }
+      },
+      "annotations": {"readOnlyHint": true, "openWorldHint": false, "destructiveHint": false}
+    },
+    {
+      "name": "messages.send",
+      "description": "Send a message.",
+      "inputSchema": {"type": "object", "properties": {"to": {"type": "string"}, "body": {"type": "string"}}, "required": ["to", "body"]},
+      "annotations": {"readOnlyHint": false, "openWorldHint": true, "destructiveHint": false}
+    },
+    {
+      "name": "create_pull_request_review_comment_reply",
+      "description": "Reply to a review comment.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"comment_id": {"type": "integer", "format": "int64"}, "body": {"type": "string"}},
+        "required": ["comment_id", "body"]
+      }
+    }
+  ]
+}

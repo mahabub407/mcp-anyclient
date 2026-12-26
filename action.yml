@@ -1,0 +1,66 @@
+name: mcp-anyclient
+description: >-
+  Check an MCP server against the known limits of Claude Code, Claude Desktop,
+  ChatGPT, Cursor, VS Code, Gemini CLI and Codex. Each finding names the app,
+  what happens there, the fix and the source.
+branding:
+  icon: check-circle
+  color: blue
+inputs:
+  tools-file:
+    description: A saved tools/list JSON file to check.
+    required: false
+    default: ""
+  command:
+    description: A command line that starts your stdio server, e.g. "node build/index.js".
+    required: false
+    default: ""
+  url:
+    description: A Streamable HTTP server URL to check.
+    required: false
+    default: ""
+  config:
+    description: An app config file (mcp.json, claude_desktop_config.json) whose servers to check.
+    required: false
+    default: ""
+  server-name:
+    description: The name users give your server in their app config. Cursor, Claude Code and Gemini CLI count it in tool names.
+    required: false
+    default: ""
+  apps:
+    description: Comma-separated apps to check (default all), e.g. "cursor,chatgpt,vscode".
+    required: false
+    default: ""
+  fail-on:
+    description: "Fail the step on: breaks (default), risk, degrades, note or never."
+    required: false
+    default: "breaks"
+runs:
+  using: composite
+  steps:
+    - name: Run mcp-anyclient
+      shell: bash
+      env:
+        IN_TOOLS_FILE: ${{ inputs.tools-file }}
+        IN_COMMAND: ${{ inputs.command }}
+        IN_URL: ${{ inputs.url }}
+        IN_CONFIG: ${{ inputs.config }}
+        IN_SERVER_NAME: ${{ inputs.server-name }}
+        IN_APPS: ${{ inputs.apps }}
+        IN_FAIL_ON: ${{ inputs.fail-on }}
+        PYTHONPATH: ${{ github.action_path }}/src
+      run: |
+        set -uo pipefail
+        args=(--fail-on "$IN_FAIL_ON")
+        [ -n "$IN_TOOLS_FILE" ] && args+=("$IN_TOOLS_FILE")
+        [ -n "$IN_COMMAND" ] && args+=(--cmd "$IN_COMMAND")
+        [ -n "$IN_URL" ] && args+=(--url "$IN_URL")
+        [ -n "$IN_CONFIG" ] && args+=(--config "$IN_CONFIG")
+        [ -n "$IN_SERVER_NAME" ] && args+=(--server-name "$IN_SERVER_NAME")
+        [ -n "$IN_APPS" ] && args+=(--apps "$IN_APPS")
+        python3 -m mcp_anyclient "${args[@]}"
+        code=$?
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          python3 -m mcp_anyclient "${args[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+        fi
+        exit "$code"
