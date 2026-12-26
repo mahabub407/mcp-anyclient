@@ -11,6 +11,7 @@ no_initialize (refuse initialize), tools.
 
 import argparse
 import json
+import socketserver
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -101,7 +102,14 @@ def run_http(spec, port):
             self.send_response(204)
             self.end_headers()
 
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    class Server(ThreadingHTTPServer):
+        def server_bind(self):
+            # HTTPServer.server_bind calls socket.getfqdn(), which can stall for
+            # a long time on macOS runners. We don't need the name.
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+    Server(("127.0.0.1", port), Handler).serve_forever()
 
 
 def main():
