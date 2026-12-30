@@ -43,13 +43,41 @@ def _expand(value: Any) -> Any:
     return value
 
 
+_JSONC_TOKEN = re.compile(
+    r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*.*?\*/|,|[^\s]', re.DOTALL
+)
+
+
+def _strip_jsonc(text: str) -> str:
+    """Blank comments and trailing commas without changing source positions."""
+    chars = list(text)
+    comma = None
+    previous = None
+    for match in _JSONC_TOKEN.finditer(text):
+        token = match.group()
+        if token.startswith(("//", "/*")):
+            for pos in range(match.start(), match.end()):
+                if chars[pos] not in "\r\n":
+                    chars[pos] = " "
+            continue
+        if comma is not None and token in ("}", "]"):
+            chars[comma] = " "
+        comma = match.start() if token == "," and previous not in ("{", "[", ",") else None
+        previous = token
+    return "".join(chars)
+
+
 def load_config(path: str) -> List[ServerEntry]:
     with open(path, "rb") as fh:
         raw = fh.read()
     if path.endswith(".toml"):
         return _from_toml(raw, path)
     try:
-        data = json.loads(raw.decode("utf-8-sig"))
+        text = raw.decode("utf-8-sig")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            data = json.loads(_strip_jsonc(text))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ConfigError(f"{path} is not valid JSON: {exc}") from None
     if not isinstance(data, dict):
