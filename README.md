@@ -88,9 +88,13 @@ Severity:
 
 ## Install
 
+It isn't on PyPI yet, so install it from GitHub:
+
 ```
-pipx install mcp-anyclient     # or: pip install mcp-anyclient
+pipx install git+https://github.com/mahabub407/mcp-anyclient
 ```
+
+or `pip install git+https://github.com/mahabub407/mcp-anyclient`.
 
 Pure Python standard library, no dependencies, Python 3.9+. Or run it from a clone:
 
