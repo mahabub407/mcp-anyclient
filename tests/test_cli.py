@@ -184,6 +184,40 @@ def test_vscode_config_and_only(tmp_path, spec_file, capsys):
     assert '"a" (the key in your config)' in capsys.readouterr().out
 
 
+def test_claude_projects_keep_duplicate_names_and_global_server(tmp_path, spec_file, capsys):
+    spec = {"command": sys.executable, "args": [FAKE, spec_file({"tools": CURSOR_BREAKER})]}
+    config = {
+        "mcpServers": {"items": spec},
+        "projects": {
+            "/work/first-project": {"mcpServers": {"items": spec}},
+            "/work/second-project": {"mcpServers": {"items": spec, "other": {"command": "never-started"}}},
+            "/work/empty": {"history": []},
+        },
+    }
+    saved = tmp_path / "saved.json"
+    path = write(tmp_path, ".claude.json", config)
+    assert main(["--config", path, "--only", "items", "--apps", "cursor",
+                 "--format", "json", "--save", str(saved)]) == 0
+    reports = json.loads(capsys.readouterr().out)
+    servers = [r["server"] for r in reports]
+    assert [s["name"] for s in servers] == ["items"] * 3
+    assert "project" not in servers[0]
+    projects = [None, "/work/first-project", "/work/second-project"]
+    assert [s.get("project") for s in servers] == projects
+    assert [s.get("project") for s in json.loads(saved.read_text(encoding="utf-8"))] == projects
+
+
+@pytest.mark.parametrize("fmt", ["text", "markdown"])
+def test_project_only_config_reports_project_and_skips_disabled(tmp_path, spec_file, capsys, fmt):
+    servers = {"docs": {"command": sys.executable, "args": [FAKE, spec_file({"tools": CLEAN})]},
+               "off": {"disabled": True}}
+    path = write(tmp_path, ".claude.json", {"projects": {"/work/demo": {"mcpServers": servers}}})
+    assert main(["--config", path, "--format", fmt]) == 0
+    out, err = capsys.readouterr()
+    assert "/work/demo" in out and "docs" in out
+    assert "skipping off" in err and "/work/demo" in err
+
+
 def test_config_env_expansion(tmp_path, spec_file, monkeypatch, capsys):
     monkeypatch.setenv("ANYCLIENT_SPEC", spec_file({"tools": [tool("from.env.var")]}))
     config = {"mcpServers": {"x": {"command": sys.executable, "args": [FAKE, "${ANYCLIENT_SPEC}"]}}}

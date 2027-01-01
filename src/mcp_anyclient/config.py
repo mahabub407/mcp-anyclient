@@ -27,6 +27,7 @@ class ServerEntry:
     url: Optional[str] = None
     headers: Dict[str, str] = field(default_factory=dict)
     skipped: Optional[str] = None  # why we can't start it
+    project: Optional[str] = None  # Claude Code project folder, not part of the server name
 
 
 _VAR = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -87,10 +88,28 @@ def load_config(path: str) -> List[ServerEntry]:
         servers = data.get("servers")  # VS Code
     if servers is None and isinstance(data.get("mcp"), dict):
         servers = data["mcp"].get("servers")  # VS Code settings.json
-    if not isinstance(servers, dict):
-        raise ConfigError(f'{path} has no "mcpServers" or "servers" section')
     base = os.path.dirname(os.path.abspath(path))
-    return [_entry(name, spec, base) for name, spec in servers.items()]
+    entries = []
+    if isinstance(servers, dict):
+        entries.extend(_entry(name, spec, base) for name, spec in servers.items())
+    elif servers is not None:
+        raise ConfigError(f'{path} has no valid "mcpServers" or "servers" section')
+
+    projects = data.get("projects")
+    if isinstance(projects, dict):
+        for folder, project in projects.items():
+            if not isinstance(project, dict) or "mcpServers" not in project:
+                continue
+            scoped = project["mcpServers"]
+            if not isinstance(scoped, dict):
+                raise ConfigError(f'{path}: "mcpServers" for project {folder} is not an object')
+            for name, spec in scoped.items():
+                entry = _entry(name, spec, os.path.join(base, folder))
+                entry.project = folder
+                entries.append(entry)
+    if servers is None and not entries:
+        raise ConfigError(f'{path} has no "mcpServers" or "servers" section')
+    return entries
 
 
 def _entry(name: str, spec: Any, base: str) -> ServerEntry:
