@@ -144,6 +144,10 @@ mcp-anyclient tools.json --server-name github
 mcp-anyclient --save tools.json -- node build/index.js
 ```
 
+With `--config mcp.json --save tools.json`, the file keeps every server's
+name and project. Run `mcp-anyclient tools.json` to check each one separately
+without starting the servers again.
+
 Useful options:
 
 - `--server-name NAME`: the name users give your server in their config. Cursor,

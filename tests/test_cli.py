@@ -124,6 +124,52 @@ def test_live_command_and_save_round_trip(tmp_path, spec_file, capsys):
     assert "CHATGPT-FROZEN-LIST" in capsys.readouterr().out
 
 
+def test_saved_servers_keep_separate_findings_and_projects(tmp_path, spec_file, capsys):
+    name = "google_workspace_admin"
+    projects = {}
+    for folder, tools in [("first", CLEAN), ("second", CURSOR_BREAKER)]:
+        spec = {"command": sys.executable, "args": [FAKE, spec_file({"tools": tools})]}
+        projects[folder] = {"mcpServers": {name: spec}}
+    config = write(tmp_path, ".claude.json", {"projects": projects})
+    saved = tmp_path / "saved.json"
+    again = tmp_path / "again.json"
+    opts = ["--apps", "cursor", "--format", "json"]
+    assert main(["--config", config, "--save", str(saved), *opts]) == 1
+    live = json.loads(capsys.readouterr().out)
+    assert main([str(saved), "--save", str(again), *opts]) == 1
+    reports = json.loads(capsys.readouterr().out)
+    assert [(r["server"]["name"], r["server"]["project"], r["server"]["tools"]) for r in reports] == [
+        (name, "first", 2), (name, "second", 1),
+    ]
+    assert [r["findings"] for r in reports] == [r["findings"] for r in live]
+    assert reports[0]["findings"] == []
+    assert reports[1]["findings"][0]["id"] == "CURSOR-NAME-60"
+    assert json.loads(again.read_text(encoding="utf-8")) == json.loads(saved.read_text(encoding="utf-8"))
+
+
+def test_saved_server_name_precedes_server_info_but_not_flag(tmp_path, capsys):
+    data = {"server": "google_workspace_admin", "project": "demo", "tools": CURSOR_BREAKER,
+            "initialize": {"serverInfo": {"name": "short"}}}
+    path = write(tmp_path, "one.json", data)
+    assert main([path, "--apps", "cursor", "--format", "json"]) == 1
+    server = json.loads(capsys.readouterr().out)["server"]
+    assert server["name"] == data["server"] and server["project"] == "demo"
+    assert main([path, "--apps", "cursor", "--server-name", "short"]) == 0
+
+
+def test_saved_global_servers_are_named_in_markdown(tmp_path, capsys):
+    path = write(tmp_path, "all.json", [{"server": name, "tools": CLEAN} for name in ("one", "two")])
+    assert main([path, "--format", "markdown"]) == 0
+    out = capsys.readouterr().out
+    assert "Server `one`" in out and "Server `two`" in out
+
+
+def test_malformed_saved_server_is_not_a_tool(tmp_path, capsys):
+    data = [{"server": "one", "tools": CLEAN}, {"server": "two", "tools": None}]
+    assert main([write(tmp_path, "bad.json", data)]) == 2
+    assert "has no tool list" in capsys.readouterr().err
+
+
 def test_cmd_flag(spec_file, capsys):
     spec = spec_file({"tools": CLEAN})
     cmd = f'"{sys.executable}" "{FAKE}" "{spec}"'

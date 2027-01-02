@@ -23,7 +23,7 @@ class Capture:
     source: str = ""
     transport: str = "file"  # file | stdio | http
     server_name: str = ""
-    server_name_from: str = "default"  # flag | config | serverInfo | default
+    server_name_from: str = "default"  # flag | config | saved | serverInfo | default
     initialize: Optional[Dict[str, Any]] = None
     list_bytes: Optional[int] = None  # size of the tools/list result(s) as sent
     list_bytes_exact: bool = False  # True when measured on the wire

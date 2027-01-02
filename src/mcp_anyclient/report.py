@@ -19,6 +19,7 @@ VERDICT_TEXT = {
 NAME_FROM = {
     "flag": "from --server-name",
     "config": "the key in your config",
+    "saved": "from the saved file",
     "serverInfo": "from serverInfo; pass --server-name with the key users put in their config",
     "default": "a guess; pass --server-name with the key users put in their config",
 }
@@ -130,6 +131,8 @@ def to_markdown(rep: Report, verbose: bool = True) -> str:
     out = [f"### mcp-anyclient: `{cap.source}`", ""]
     if cap.project:
         out.extend([f"Server `{cap.server_name}` in project `{cap.project}`", ""])
+    elif cap.server_name_from == "saved":
+        out.extend([f"Server `{cap.server_name}`", ""])
     out.append("| App | Result |")
     out.append("|---|---|")
     for c in rep.clients:
