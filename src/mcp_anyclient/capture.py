@@ -34,8 +34,8 @@ class CaptureError(Exception):
 # --- saved tool lists --------------------------------------------------------
 
 
-def load_tools_file(path: str) -> Capture:
-    """Read a saved tools/list answer: a JSON-RPC response, a result, or a bare list."""
+def load_tools_file(path: str) -> List[Capture]:
+    """Read a saved tool list or the captures from a multi-server --save file."""
     if path == "-":
         raw = sys.stdin.buffer.read()
         source = "stdin"
@@ -47,6 +47,14 @@ def load_tools_file(path: str) -> Capture:
         data = json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CaptureError(f"{source} is not JSON: {exc}") from None
+    if isinstance(data, list) and data and all(
+        isinstance(item, dict) and "server" in item and "tools" in item for item in data
+    ):
+        return [_capture_from_json(item, source) for item in data]
+    return [_capture_from_json(data, source)]
+
+
+def _capture_from_json(data: Any, source: str) -> Capture:
     tools, initialize = _tools_from_json(data)
     if tools is None:
         raise CaptureError(
@@ -57,6 +65,11 @@ def load_tools_file(path: str) -> Capture:
     info = (initialize or {}).get("serverInfo") or {}
     if isinstance(info.get("name"), str) and info["name"]:
         cap.server_name, cap.server_name_from = info["name"], "serverInfo"
+    if isinstance(data, dict):
+        if isinstance(data.get("server"), str) and data["server"]:
+            cap.server_name, cap.server_name_from = data["server"], "file"
+        if isinstance(data.get("project"), str):
+            cap.project = data["project"]
     cap.notes.append(
         "Read from a saved file, so start-up time, sign-in and server capabilities "
         "were not checked unless the file includes them."

@@ -19,6 +19,7 @@ VERDICT_TEXT = {
 NAME_FROM = {
     "flag": "from --server-name",
     "config": "the key in your config",
+    "file": "from saved server name",
     "serverInfo": "from serverInfo; pass --server-name with the key users put in their config",
     "default": "a guess; pass --server-name with the key users put in their config",
 }

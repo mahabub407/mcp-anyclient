@@ -3,6 +3,7 @@
 import json
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -267,3 +268,31 @@ def test_codex_toml_config(tmp_path, spec_file, capsys):
 def test_bad_config(tmp_path, capsys):
     assert main(["--config", write(tmp_path, "c.json", {"other": {}})]) == 2
     assert 'no "mcpServers" or "servers"' in capsys.readouterr().err
+
+
+def test_multiple_saved_servers_round_trip(tmp_path, spec_file, capsys):
+    spec = {"command": sys.executable, "args": [FAKE, spec_file({"tools": CLEAN})]}
+    config = write(tmp_path, "config.json", {
+        "mcpServers": {"global": spec},
+        "projects": {"/project": {"mcpServers": {"local": spec}}},
+    })
+    saved = str(tmp_path / "saved.json")
+    assert main(["--config", config, "--format", "json", "--save", saved]) == 0
+    original = json.loads(capsys.readouterr().out)
+    replay_saved = str(tmp_path / "replayed.json")
+    assert main([saved, "--format", "json", "--save", replay_saved]) == 0
+    assert json.loads(Path(replay_saved).read_text()) == json.loads(Path(saved).read_text())
+    replay = json.loads(capsys.readouterr().out)
+    assert [(r["server"]["name"], r["server"].get("project")) for r in replay] == [
+        (r["server"]["name"], r["server"].get("project")) for r in original
+    ] == [("global", None), ("local", "/project")]
+
+
+def test_saved_server_name_overrides_initialize_name(tmp_path, capsys):
+    saved = write(tmp_path, "saved.json", {
+        "server": "config-name", "project": "/project", "tools": CLEAN,
+        "initialize": {"serverInfo": {"name": "protocol-name"}},
+    })
+    assert main([saved, "--format", "json"]) == 0
+    server = json.loads(capsys.readouterr().out)["server"]
+    assert (server["name"], server["project"]) == ("config-name", "/project")
