@@ -1,6 +1,7 @@
 """The command line: inputs, formats, exit codes and app configs."""
 
 import json
+import shutil
 import sys
 
 import pytest
@@ -216,6 +217,33 @@ def test_project_only_config_reports_project_and_skips_disabled(tmp_path, spec_f
     out, err = capsys.readouterr()
     assert "/work/demo" in out and "docs" in out
     assert "skipping off" in err and "/work/demo" in err
+
+
+def test_disabled_mcp_servers_only_skips_the_named_project_entry(tmp_path, spec_file, capsys):
+    spec = {"command": sys.executable, "args": [FAKE, spec_file({"tools": CLEAN})]}
+    config = {
+        "mcpServers": {"items": spec},
+        "projects": {
+            "first": {"mcpServers": {"items": spec}, "disabledMcpServers": ["items"]},
+            "second": {"mcpServers": {"items": spec}},
+        },
+    }
+    path = write(tmp_path, ".claude.json", config)
+    assert main(["--config", path, "--only", "items", "--format", "json"]) == 0
+    out, err = capsys.readouterr()
+    assert "skipping items (project: first): disabled in the config" in err
+    assert [r["server"].get("project") for r in json.loads(out)] == [None, "second"]
+
+
+def test_project_server_starts_in_project_folder_by_default(tmp_path, spec_file, monkeypatch, capsys):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    shutil.copyfile(FAKE, folder / "server.py")
+    spec = {"command": sys.executable, "args": ["./server.py", spec_file({"tools": CLEAN})]}
+    path = write(tmp_path, ".claude.json", {"projects": {str(folder): {"mcpServers": {"items": spec}}}})
+    monkeypatch.chdir(tmp_path)
+    assert main(["--config", path, "--format", "json"]) == 0
+    assert json.loads(capsys.readouterr().out)["server"]["project"] == str(folder)
 
 
 def test_config_env_expansion(tmp_path, spec_file, monkeypatch, capsys):

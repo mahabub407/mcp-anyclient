@@ -132,7 +132,10 @@ For Claude Code, `--config` checks both top-level `mcpServers` and each
 before running them. `--only github` selects every server named `github`,
 even if several projects use that name. Reports show the project separately
 (`server.project` in JSON), so the folder never counts toward name limits.
-An explicit relative `cwd` in a project entry resolves from that folder.
+Names in `projects.<folder>.disabledMcpServers` are skipped with a message
+for that project only. Local project servers start in the project folder
+if it exists, otherwise in the directory you ran the command from. An
+explicit `cwd` takes precedence; relative paths resolve from the project folder.
 
 Check a saved `tools/list` answer, or save one for CI:
 
