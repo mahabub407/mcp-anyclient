@@ -136,7 +136,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         env = _parse_env(args.env)
         jobs.append((" ".join(argv_cmd), lambda: capture_stdio(argv_cmd, env, None, args.timeout), None))
     else:
-        jobs.append((args.tools_file, lambda: load_tools_file(args.tools_file), None))
+        try:
+            captures = load_tools_file(args.tools_file)
+        except (OSError, CaptureError) as exc:
+            print(f"mcp-anyclient: {args.tools_file}: {exc}", file=sys.stderr)
+            if args.format == "json":
+                print("[]")
+            return 2
+        for cap in captures:
+            jobs.append((args.tools_file, lambda cap=cap: cap, None))
 
     worst_rank = None
     outputs = []
@@ -152,10 +160,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             failed = True
             continue
         _name_server(cap, args.server_name, entry.name if entry else None)
-        saved.append({"server": cap.server_name, "initialize": cap.initialize, "tools": cap.tools})
         if entry and entry.project:
             cap.project = entry.project
-            saved[-1]["project"] = entry.project
+        saved.append({"server": cap.server_name, "initialize": cap.initialize, "tools": cap.tools})
+        if cap.project:
+            saved[-1]["project"] = cap.project
         rep = evaluate(cap, db, apps)
         if args.format == "json":
             outputs.append(json.loads(to_json(rep)))

@@ -34,8 +34,8 @@ class CaptureError(Exception):
 # --- saved tool lists --------------------------------------------------------
 
 
-def load_tools_file(path: str) -> Capture:
-    """Read a saved tools/list answer: a JSON-RPC response, a result, or a bare list."""
+def load_tools_file(path: str) -> List[Capture]:
+    """Read one tools/list answer or the servers written together by --save."""
     if path == "-":
         raw = sys.stdin.buffer.read()
         source = "stdin"
@@ -47,6 +47,19 @@ def load_tools_file(path: str) -> Capture:
         data = json.loads(raw.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise CaptureError(f"{source} is not JSON: {exc}") from None
+    # A bare array of tools (including []) is still one server.
+    if isinstance(data, list) and any(_saved_server(item) for item in data):
+        if not all(_saved_server(item) for item in data):
+            raise CaptureError(f"{source} mixes saved servers with other entries")
+        return [_file_capture(item, source) for item in data]
+    return [_file_capture(data, source)]
+
+
+def _saved_server(data: Any) -> bool:
+    return isinstance(data, dict) and "server" in data and "tools" in data and "name" not in data
+
+
+def _file_capture(data: Any, source: str) -> Capture:
     tools, initialize = _tools_from_json(data)
     if tools is None:
         raise CaptureError(
@@ -55,7 +68,11 @@ def load_tools_file(path: str) -> Capture:
         )
     cap = Capture(tools=tools, source=source, transport="file", initialize=initialize)
     info = (initialize or {}).get("serverInfo") or {}
-    if isinstance(info.get("name"), str) and info["name"]:
+    if _saved_server(data) and isinstance(data["server"], str) and data["server"]:
+        cap.server_name, cap.server_name_from = data["server"], "saved"
+        if isinstance(data.get("project"), str):
+            cap.project = data["project"]
+    elif isinstance(info.get("name"), str) and info["name"]:
         cap.server_name, cap.server_name_from = info["name"], "serverInfo"
     cap.notes.append(
         "Read from a saved file, so start-up time, sign-in and server capabilities "
