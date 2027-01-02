@@ -103,9 +103,15 @@ def load_config(path: str) -> List[ServerEntry]:
             scoped = project["mcpServers"]
             if not isinstance(scoped, dict):
                 raise ConfigError(f'{path}: "mcpServers" for project {folder} is not an object')
+            project_dir = os.path.join(base, folder)
+            disabled = project.get("disabledMcpServers", [])
             for name, spec in scoped.items():
-                entry = _entry(name, spec, os.path.join(base, folder))
+                if isinstance(disabled, list) and name in disabled:
+                    spec = {"disabled": True}
+                entry = _entry(name, spec, project_dir)
                 entry.project = folder
+                if entry.command and entry.cwd is None and os.path.isdir(project_dir):
+                    entry.cwd = project_dir
                 entries.append(entry)
     if servers is None and not entries:
         raise ConfigError(f'{path} has no "mcpServers" or "servers" section')
