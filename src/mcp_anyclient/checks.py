@@ -32,6 +32,7 @@ class Capture:
     auth_challenge: Optional[Dict[str, Any]] = None  # 401 seen without a token
     notes: List[str] = field(default_factory=list)
     listed: bool = True  # False when the tools could not be read (e.g. sign-in needed)
+    project: Optional[str] = None
 
     @property
     def is_live(self) -> bool:

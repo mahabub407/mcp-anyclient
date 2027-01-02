@@ -122,9 +122,17 @@ Check every server in an app's config, using the names in that config:
 
 ```
 mcp-anyclient --config ~/.cursor/mcp.json
+mcp-anyclient --config ~/.claude.json
 mcp-anyclient --config .vscode/mcp.json --only github
 mcp-anyclient --config ~/.codex/config.toml     # Python 3.11+
 ```
+
+For Claude Code, `--config` checks both top-level `mcpServers` and each
+`projects.<folder>.mcpServers` section. Review the commands in all projects
+before running them. `--only github` selects every server named `github`,
+even if several projects use that name. Reports show the project separately
+(`server.project` in JSON), so the folder never counts toward name limits.
+An explicit relative `cwd` in a project entry resolves from that folder.
 
 Check a saved `tools/list` answer, or save one for CI:
 

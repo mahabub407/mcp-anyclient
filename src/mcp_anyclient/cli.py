@@ -104,7 +104,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if sources != 1:
         parser.error("give exactly one of: a tools file, --cmd, --url, --config, or -- COMMAND")
 
-    jobs = []  # (label, callable returning Capture, name, name_from)
+    jobs = []  # (label, callable returning Capture, config entry if any)
     if args.config:
         try:
             entries = load_config(args.config)
@@ -117,31 +117,32 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print("mcp-anyclient: none of --only matched a server in the config", file=sys.stderr)
                 return 2
         for e in entries:
+            label = f"{e.name} (project: {e.project})" if e.project else e.name
             if e.skipped:
-                print(f"mcp-anyclient: skipping {e.name}: {e.skipped}", file=sys.stderr)
+                print(f"mcp-anyclient: skipping {label}: {e.skipped}", file=sys.stderr)
                 continue
             if e.url:
-                jobs.append((e.name, lambda e=e: capture_http(e.url, e.headers, args.timeout), e.name, "config"))
+                jobs.append((label, lambda e=e: capture_http(e.url, e.headers, args.timeout), e))
             else:
-                jobs.append((e.name, lambda e=e: capture_stdio(e.command, e.env, e.cwd, args.timeout), e.name, "config"))
+                jobs.append((label, lambda e=e: capture_stdio(e.command, e.env, e.cwd, args.timeout), e))
         if not jobs:
             print("mcp-anyclient: no servers to check in the config", file=sys.stderr)
             return 2
     elif args.url:
         headers = _parse_headers(args.header)
-        jobs.append((args.url, lambda: capture_http(args.url, headers, args.timeout), None, None))
+        jobs.append((args.url, lambda: capture_http(args.url, headers, args.timeout), None))
     elif args.cmd or command:
         argv_cmd = command or split_command(args.cmd)
         env = _parse_env(args.env)
-        jobs.append((" ".join(argv_cmd), lambda: capture_stdio(argv_cmd, env, None, args.timeout), None, None))
+        jobs.append((" ".join(argv_cmd), lambda: capture_stdio(argv_cmd, env, None, args.timeout), None))
     else:
-        jobs.append((args.tools_file, lambda: load_tools_file(args.tools_file), None, None))
+        jobs.append((args.tools_file, lambda: load_tools_file(args.tools_file), None))
 
     worst_rank = None
     outputs = []
     saved = []
     failed = False
-    for label, run, name, name_from in jobs:
+    for label, run, entry in jobs:
         if args.format == "text" and (args.cmd or command or args.config):
             print(f"starting {label} ...", file=sys.stderr)
         try:
@@ -150,8 +151,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"mcp-anyclient: {label}: {exc}", file=sys.stderr)
             failed = True
             continue
-        _name_server(cap, args.server_name, name, name_from)
+        _name_server(cap, args.server_name, entry.name if entry else None)
         saved.append({"server": cap.server_name, "initialize": cap.initialize, "tools": cap.tools})
+        if entry and entry.project:
+            cap.project = entry.project
+            saved[-1]["project"] = entry.project
         rep = evaluate(cap, db, apps)
         if args.format == "json":
             outputs.append(json.loads(to_json(rep)))
@@ -180,10 +184,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     return 2 if failed else 0
 
 
-def _name_server(cap: Capture, flag: Optional[str], config_name: Optional[str], config_from: Optional[str]) -> None:
+def _name_server(cap: Capture, flag: Optional[str], config_name: Optional[str]) -> None:
     if flag:
         cap.server_name, cap.server_name_from = flag, "flag"
     elif config_name:
-        cap.server_name, cap.server_name_from = config_name, config_from or "config"
+        cap.server_name, cap.server_name_from = config_name, "config"
     elif not cap.server_name:
         cap.server_name, cap.server_name_from = "server", "default"

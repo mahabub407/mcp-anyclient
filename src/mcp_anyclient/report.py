@@ -30,6 +30,8 @@ def _summary_lines(cap: Capture) -> List[str]:
     out = []
     kind = {"stdio": "local command", "http": "Streamable HTTP", "file": "saved tool list"}[cap.transport]
     out.append(f"server:  {cap.source} ({kind})")
+    if cap.project:
+        out.append(f"project: {cap.project}")
     out.append(f'name:    "{cap.server_name}" ({NAME_FROM.get(cap.server_name_from, "")})')
     if cap.listed:
         bits = [f"{len(cap.tools)} tools"]
@@ -126,6 +128,8 @@ def to_markdown(rep: Report, verbose: bool = True) -> str:
     cap = rep.capture
     db = rep.db
     out = [f"### mcp-anyclient: `{cap.source}`", ""]
+    if cap.project:
+        out.extend([f"Server `{cap.server_name}` in project `{cap.project}`", ""])
     out.append("| App | Result |")
     out.append("|---|---|")
     for c in rep.clients:
@@ -183,6 +187,8 @@ def to_json(rep: Report) -> str:
         ],
         "not_checked": [r.rule["id"] for r in rep.skipped],
     }
+    if cap.project:
+        data["server"]["project"] = cap.project
     return json.dumps(data, indent=2) + "\n"
 
 
